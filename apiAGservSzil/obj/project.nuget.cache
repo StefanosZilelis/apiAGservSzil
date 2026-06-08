@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "xam0R8jK5bZMraHFVTOx/nnHrnz4UVkMnQ0bUHWtk347ysein1WDud+WEDy8nE3LKjWGsS9Q74q8I8gSp5QhXQ==",
+  "success": true,
+  "projectFilePath": "C:\\Users\\Stefanos\\source\\repos\\apiAGservSzil\\apiAGservSzil\\apiAGservSzil.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Stefanos\\.nuget\\packages\\microsoft.netcore.app.host.win-x64\\3.1.25\\microsoft.netcore.app.host.win-x64.3.1.25.nupkg.sha512"
+  ],
+  "logs": []
+}

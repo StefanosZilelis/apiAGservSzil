@@ -1,0 +1,119 @@
+
+apiAGservSzil
+aggregated API calls multiple APIs and aggregates desired results into one result
+
+API 1 Dashboard
+works per city
+collects latitude, longitude, temperature and misc city info
+
+example:
+main call : /Dashboard?city=Athens
+will call:
+1 /geocoding-api.open-meteo.com/v1/search?name=Athens = (37.98376, 23.72784)
+2 /api.open-meteo.com/v1/forecast?latitude=37.98376&longitude=23.72784&current=temperature_2m = (31.1, °C)
+3 /nominatim.openstreetmap.org/reverse?lat=37.98376&lon=23.72784&format=json = (Αθήνα, Δήμος Αθηναίων, Περιφέρεια Αττικής, Ελλάς, gr)
+
+select and merge results into :
+{"res":"Athens(37.98376, 23.72784)(31.1, °C)(Αθήνα, Δήμος Αθηναίων, Περιφέρεια Αττικής, Ελλάς, gr)"}
+
+programing items
+
+Controller: DashboardController
+Services:
+ BuildDashboard
+ GetCoordinates
+ Weather
+ CityInfo
+
+prefix Build indicates an aggregator (main-master-root) service
+prefix Get indicates a service needs to run single-thread (finsish before next calls)
+no prefix indicates a service that will run multi thread within the same call
+all calls run async
+
+->importand<-
+next steps -> build a multicall service able to handle different services 
+  eg ExtCaller (can be called for all GetCoordinates, Weather, CityInfo)
+  with the help of a ExtManager new class managing the configuration (name, urls, parameters needed)
+  this will guarantee solid code for 90% of extarnal calls and builds a framework
+->importand<-
+
+tools
+
+DashboardCache (static)
+  generic item, can be used for any aggregator API 
+  usage:
+                    if (DashboardCache.urlExists(Myurl))
+                    {
+                        DashboardCacheItem dashboardCacheItem = DashboardCache.GetItem(Myurl);
+                        res = dashboardCacheItem.Result;
+                        await Task.Delay(10);//typical, not to write 0
+                        rm.EndCall("BuildDashboard", true);//monitor line
+                        return new { res };
+                    }
+					... not cached, do the calls normally
+					call 1
+					call 2
+					call 3
+					...finished all
+					res = 1+2+3
+					DashboardCache.additem(Myurl, res);
+					return new{res};
+
+  caching aggregator API calls based on url(key) and managed by timestamp(how fresh it is)
+	, as a result all same calls within a certain timeframe will be retrieved without external API calls
+  1 item represents 1 aggregator url, 1 city in that case
+  errors are not cached
+  self maintain cleanup, certain old calls are deleted
+  alive as long as controller/server are up
+  next steps -> smarter cleanup, enhanced to use other storage, maybe combine memory and external storage
+  ->thinkink<- caching is very important performance player, this item may extend
+
+ApiMonitor (static, used by RunMonitor class per call)
+  usage:
+    RunMonitor rm = new RunMonitor(erC);
+	rm.StartCall();
+	rm.EndCall("APIname", true);
+
+  monitors all API calls, both aggregator API and external APIs
+  works per API not url, error calls are counted as errors unless retried
+  information:
+	ApiName (e.g. Weather, CityInfo) this is the key
+	Count calls count of all calls
+	MinMs minimum execution ms - best execution
+	MaxMs maximum execution ms - worst execution
+	AvgMs average ms all executions - average execution time - builds over time
+	Successes run success, part of count involves ok calls
+	Failures  run failed, part of count involves failed calls
+	CacheCount cache count
+	Time last recording last time when service records
+  next steps -> separate metrics for cache, build a noticable entry logic, keep some details considered noticable (in memory or better at storage)
+   , build a worker service and read those noticable differences (anomalies)
+   ->thinking<- if there are (almost) equal alternatives API X is like API Y, we can build a logic to use them: 
+		call API Y instead of API X if X has temporary problematic response
+
+ ErrorController
+  usage:
+    ErrorController erC = new ErrorController();
+	...
+	var APInameTask = ec.APIname(param, erC);
+	into each service:
+    catch (Exception ex)//oups
+    {
+        erC.AddException(ex);//record exception
+        if (attempt >= Retries || !erC.LastExceptionHasRetry())
+        {
+            rm.EndCall("BuildDashboard");
+            return (erC.ReturnExceptions());//reject retry by limit or worth
+        }
+        erC.ClearAllExceptions();//on retry, delete exception
+        await Task.Delay(1000 * attempt);//give it some time (a little more each retry) to the temp error so not consume retries in a waste
+    }
+
+   object to handle errors and evaluates retries
+   works for any api call, aggregator or external
+   stores all errors from try catch - if 2 errors occur (internal and external service try-catch, all info would be available)
+   
+   next steps -> store errors in storage likely nosql and asynchonously
+     this is very delicate - saving a log to be eventually huge, find an entry fast and not delay the call but as less as possible
+
+
